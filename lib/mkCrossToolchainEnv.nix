@@ -4,29 +4,30 @@
   pkgsBuildBuild,
   pkgsBuildHost,
   pkgsHostTarget,
+  stdenv,
+  stdenvBuildHost ? pkgsBuildHost.stdenv,
+  stdenvHostTarget ? pkgsHostTarget.stdenv,
 }:
 let
   cranePrefix = "__CRANE_EXPORT_";
 in
-stdenvSelector:
 let
   varsForPlatform =
     buildKind: chosenPkgs:
     let
-      chosenStdenv = stdenvSelector chosenPkgs;
-      ccPrefix = chosenStdenv.cc.targetPrefix;
-      cargoEnv = chosenStdenv.hostPlatform.rust.cargoEnvVarTarget;
+      ccPrefix = stdenv.cc.targetPrefix;
+      cargoEnv = stdenv.hostPlatform.rust.cargoEnvVarTarget;
       # Configure an emulator for the platform (if we need one, and there's one available)
       runnerAvailable =
-        !(chosenStdenv.buildPlatform.canExecute chosenStdenv.hostPlatform)
-        && chosenStdenv.hostPlatform.emulatorAvailable pkgsBuildBuild;
+        !(stdenv.buildPlatform.canExecute stdenv.hostPlatform)
+        && stdenv.hostPlatform.emulatorAvailable pkgsBuildBuild;
     in
     # Most non-trivial crates require this, lots of hacks are done for this.
-    (lib.optionalAttrs chosenStdenv.hostPlatform.isMinGW {
+    (lib.optionalAttrs stdenv.hostPlatform.isMinGW {
       "${cranePrefix}CARGO_TARGET_${cargoEnv}_RUSTFLAGS" = "-L native=${chosenPkgs.windows.pthreads}/lib";
     })
     // (lib.optionalAttrs runnerAvailable {
-      "${cranePrefix}CARGO_TARGET_${cargoEnv}_RUNNER" = chosenStdenv.hostPlatform.emulator pkgsBuildBuild;
+      "${cranePrefix}CARGO_TARGET_${cargoEnv}_RUNNER" = stdenv.hostPlatform.emulator pkgsBuildBuild;
     })
     // {
       # Point cargo to the correct linker
@@ -44,21 +45,18 @@ let
       "${cranePrefix}${buildKind}_CXX" = "${ccPrefix}c++";
       "${cranePrefix}${buildKind}_AR" = "${ccPrefix}ar";
     };
-
-  # Host platform is same as what Cargo should build the binary for
-  selectedStdenv = stdenvSelector pkgs;
 in
-lib.optionalAttrs (selectedStdenv.buildPlatform != selectedStdenv.hostPlatform) (
+lib.optionalAttrs (stdenv.buildPlatform != stdenv.hostPlatform) (
   lib.mergeAttrsList [
     {
       # Set the target we want to build for (= Cargo target platform, Nixpkgs host platform)
       # The configureCargoCommonVars setup hook will set CARGO_BUILD_TARGET to this value if the user hasn't specified their own target to use
-      "${cranePrefix}CARGO_BUILD_TARGET" = selectedStdenv.hostPlatform.rust.rustcTarget;
+      "${cranePrefix}CARGO_BUILD_TARGET" = stdenv.hostPlatform.rust.rustcTarget;
 
       # Pull in any compilers we need
       nativeBuildInputs = [
-        (stdenvSelector pkgsBuildHost).cc
-        (stdenvSelector pkgsHostTarget).cc
+        stdenvBuildHost.cc
+        stdenvHostTarget.cc
       ];
     }
 
